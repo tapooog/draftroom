@@ -39,8 +39,10 @@ const tracks: readonly AgentTrack[] = [
     agentId: 'lin',
     keyframes: [
       { at: 0, targetId: 'finale-heading', anchor: 'top-left', action: 'move', label: 'Approach the finale', offsetX: 8, offsetY: 8 },
-      { at: 0.28, targetId: 'finale-toolbar', anchor: 'left-mid', action: 'drag', label: 'Frame the toolbar', marqueeTargetId: 'finale-toolbar', snapAxis: 'x' },
-      { at: 0.56, targetId: 'finale-board', anchor: 'top-left', action: 'drag', label: 'Snap the board', marqueeTargetId: 'finale-board', snapAxis: 'both', offsetX: 12, offsetY: 12 },
+      { at: 0.16, targetId: 'finale-toolbar', anchor: 'top-left', action: 'drag', label: 'Drag the palette bar', marqueeTargetId: 'finale-toolbar' },
+      { at: 0.34, targetId: 'finale-toolbar', anchor: 'bottom-right', action: 'click', label: 'Lock toolbar frame', snapAxis: 'x' },
+      { at: 0.38, targetId: 'finale-board', anchor: 'top-left', action: 'drag', label: 'Drag the sandbox board', marqueeTargetId: 'finale-board' },
+      { at: 0.62, targetId: 'finale-board', anchor: 'bottom-right', action: 'click', label: 'Snap the board', snapAxis: 'both' },
       { at: 0.82, targetId: 'finale-footer', anchor: 'left-mid', action: 'move', label: 'Reach the footer', offsetX: 8 },
       { at: 1, targetId: 'finale-board', anchor: 'center', action: 'verify', label: 'Board aligned' },
     ],

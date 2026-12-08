@@ -38,9 +38,10 @@ const tracks: readonly AgentTrack[] = [
   {
     agentId: 'lin',
     keyframes: [
-      { at: 0, targetId: 'motion-viewport', anchor: 'top-left', action: 'drag', label: 'Frame breakpoint preview', marqueeTargetId: 'motion-viewport', snapAxis: 'both' },
-      { at: 0.36, targetId: 'motion-breakpoints', anchor: 'left-mid', action: 'move', label: 'Test grid columns' },
-      { at: 0.72, targetId: 'motion-timeline', anchor: 'top-left', action: 'move', label: 'Align sequence tracks' },
+      { at: 0, targetId: 'motion-viewport', anchor: 'top-left', action: 'drag', label: 'Drag viewport simulator', marqueeTargetId: 'motion-viewport' },
+      { at: 0.3, targetId: 'motion-viewport', anchor: 'bottom-right', action: 'drag', label: 'Frame sequence tracks', marqueeTargetId: 'motion-timeline', snapAxis: 'both' },
+      { at: 0.32, targetId: 'motion-timeline', anchor: 'top-left', action: 'drag', label: 'Drag choreography track', marqueeTargetId: 'motion-timeline' },
+      { at: 0.54, targetId: 'motion-timeline', anchor: 'bottom-right', action: 'click', label: 'Lock track lanes', snapAxis: 'both' },
       { at: 1, targetId: 'motion-viewport', anchor: 'bottom-left', action: 'idle', label: 'Breakpoints locked' },
     ],
   },
@@ -65,9 +66,9 @@ const tracks: readonly AgentTrack[] = [
   {
     agentId: 'sora',
     keyframes: [
-      { at: 0, targetId: 'motion-timeline', anchor: 'top-right', action: 'idle', label: 'Stage choreography lanes' },
-      { at: 0.58, targetId: 'motion-timeline', anchor: 'center', action: 'polish', label: 'Sweep lane progress' },
-      { at: 0.88, targetId: 'motion-viewport', anchor: 'center', action: 'polish', label: 'Settle card reflow' },
+      { at: 0, targetId: 'motion-timeline', anchor: 'left-mid', action: 'move', label: 'Stage choreography lanes' },
+      { at: 0.5, targetId: 'motion-timeline', anchor: 'left-mid', action: 'polish', label: 'Sweep assembly lanes' },
+      { at: 0.9, targetId: 'motion-timeline', anchor: 'right-mid', action: 'polish', label: 'Finish lane tracks' },
       { at: 1, targetId: 'motion-timeline', anchor: 'bottom-right', action: 'idle', label: 'Motion smoothed' },
     ],
   },
@@ -307,8 +308,8 @@ export const motionSection: SectionModule = {
       lastReduced = ctx.reducedMotion;
       const p = ctx.reducedMotion ? 1 : clamp(progress, 0, 1);
 
-      const lockVp = easeOutQuint(unit(0, 0.34, p));
-      const lockTl = easeOutQuint(unit(0.16, 0.48, p));
+      const lockVp = easeOutQuint(unit(0, 0.32, p));
+      const lockTl = easeOutQuint(unit(0.28, 0.56, p));
       vpCard.style.setProperty('--lock', lockVp.toFixed(4));
       tlCard.style.setProperty('--lock', lockTl.toFixed(4));
 

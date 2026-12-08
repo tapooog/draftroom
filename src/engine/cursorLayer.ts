@@ -11,12 +11,13 @@ import {
   easeInOutCubic,
   inverseLerp,
   lerp,
-  sampleQuadraticBezier,
+  sampleCatmullRom,
   stepSpring,
 } from './math';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CORNER = 14;
+const HANDLE = 6;
 
 interface SpringAxis {
   value: number;
@@ -31,8 +32,10 @@ interface Point {
 interface FrameSpan {
   index: number;
   t: number;
+  prev: CursorKeyframe;
   from: CursorKeyframe;
   to: CursorKeyframe;
+  next: CursorKeyframe;
 }
 
 interface Summon {
@@ -46,13 +49,19 @@ interface AgentRuntime {
   id: AgentId;
   profile: AgentProfile;
   root: HTMLDivElement;
+  arrow: SVGSVGElement;
   whisper: HTMLSpanElement;
   ripple: HTMLSpanElement;
   ring: HTMLSpanElement;
+  caret: HTMLSpanElement;
+  verifyBadge: HTMLSpanElement;
   marquee: HTMLDivElement;
   marqueeFill: HTMLDivElement;
   marqueeReadout: HTMLDivElement;
   corners: HTMLSpanElement[];
+  selection: HTMLDivElement;
+  selectionFill: HTMLDivElement;
+  selectionHandles: HTMLSpanElement[];
   x: SpringAxis;
   y: SpringAxis;
   placed: boolean;
@@ -64,6 +73,7 @@ interface AgentRuntime {
   mqHeight: number;
   rippleTimer: number;
   highlightTimer: number;
+  verifyTimer: number;
 }
 
 export interface CursorLayerOptions {
@@ -76,9 +86,10 @@ function translate3d(x: number, y: number): string {
 }
 
 function buildIdSelector(id: string): string {
-  const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-    ? CSS.escape(id)
-    : id.replace(/"/g, '\\"');
+  const escaped =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(id)
+      : id.replace(/"/g, '\\"');
   return `[data-build-id="${escaped}"]`;
 }
 
@@ -113,21 +124,33 @@ function frameSpan(progress: number, frames: readonly CursorKeyframe[]): FrameSp
   const sorted = frames.length > 1 ? [...frames].sort((a, b) => a.at - b.at) : frames;
   const p = clamp(progress, 0, 1);
   if (sorted.length === 1 || p <= sorted[0].at) {
-    return { index: 0, t: 0, from: sorted[0], to: sorted[0] };
+    const f = sorted[0];
+    const next = sorted[Math.min(sorted.length - 1, 1)];
+    return { index: 0, t: 0, prev: f, from: f, to: f, next };
   }
   const last = sorted.length - 1;
   if (p >= sorted[last].at) {
-    return { index: last, t: 1, from: sorted[last], to: sorted[last] };
+    const prev = sorted[Math.max(0, last - 1)];
+    const f = sorted[last];
+    return { index: last, t: 1, prev, from: f, to: f, next: f };
   }
   for (let i = 0; i < last; i += 1) {
     const from = sorted[i];
     const to = sorted[i + 1];
     if (p >= from.at && p <= to.at) {
       const t = clamp(inverseLerp(from.at, to.at, p), 0, 1);
-      return { index: i, t, from, to };
+      return {
+        index: i,
+        t,
+        prev: sorted[Math.max(0, i - 1)],
+        from,
+        to,
+        next: sorted[Math.min(last, i + 2)],
+      };
     }
   }
-  return { index: last, t: 1, from: sorted[last], to: sorted[last] };
+  const f = sorted[last];
+  return { index: last, t: 1, prev: sorted[Math.max(0, last - 1)], from: f, to: f, next: f };
 }
 
 function createPointer(): SVGSVGElement {
@@ -147,10 +170,50 @@ function createPointer(): SVGSVGElement {
   return svg;
 }
 
+function createVerifyCheckSvg(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 14 14');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M2.5 7.2 L5.6 10.2 L11.5 3.8');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '2');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+
+function findLastTextNode(root: HTMLElement): Text | null {
+  const preferred = root.querySelector<HTMLElement>('.build-typed, [data-typed], .typed-text');
+  const searchRoot = preferred ?? root;
+  const walker = document.createTreeWalker(searchRoot, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.textContent || node.textContent.length === 0) return NodeFilter.FILTER_REJECT;
+      const parent = node.parentElement;
+      if (parent && parent.closest('.build-sizer, .typed-caret, .sr-only')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  let last: Text | null = null;
+  let current = walker.nextNode();
+  while (current) {
+    last = current as Text;
+    current = walker.nextNode();
+  }
+  return last;
+}
+
 /**
  * Fixed overlay of the five Draftroom cursors.
- * Positions move only through translate3d. Springs follow scroll tracks,
- * with a short quadratic arc between distant anchors.
+ * Positions move only through translate3d along smooth Catmull-Rom splines
+ * filtered by critically-damped springs, with live marquees, selection handles,
+ * typing carets, and verification badges.
  */
 export class CursorLayer {
   private readonly mountParent: HTMLElement;
@@ -163,6 +226,7 @@ export class CursorLayer {
   private lineH: HTMLDivElement | null = null;
   private lineV: HTMLDivElement | null = null;
   private lastSectionId = '';
+  private prevSectionTop: number | null = null;
   private hairTimer = 0;
   private pendingHighlight: AgentId | null = null;
   private destroyed = false;
@@ -188,7 +252,13 @@ export class CursorLayer {
       const agent = this.buildAgent(profile);
       this.agents.push(agent);
       this.agentById.set(profile.id, agent);
-      root.append(agent.marquee, agent.root);
+      root.append(
+        agent.selection,
+        agent.marquee,
+        agent.caret,
+        agent.verifyBadge,
+        agent.root,
+      );
     }
 
     this.root = root;
@@ -211,6 +281,7 @@ export class CursorLayer {
     for (const agent of this.agents) {
       if (agent.rippleTimer) window.clearTimeout(agent.rippleTimer);
       if (agent.highlightTimer) window.clearTimeout(agent.highlightTimer);
+      if (agent.verifyTimer) window.clearTimeout(agent.verifyTimer);
     }
     this.root?.remove();
     this.root = null;
@@ -230,15 +301,24 @@ export class CursorLayer {
     this.syncMotionClass();
     const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? Math.min(dtSeconds, 0.05) : 0;
     const effectiveSpeed = clamp(this.readSpeed(), 0.45, 2.2);
-    const omega = 10.5 * effectiveSpeed;
+    const omega = 13.5 * effectiveSpeed;
     const stiffness = omega * omega;
-    const damping = 2.04 * omega;
+    const damping = 2.08 * omega;
 
     const { activeSection, sectionProgress, tracks, snap } = trackState;
     const progress = clamp(sectionProgress, 0, 1);
+
+    const sectionTop = activeSection.trackEl.getBoundingClientRect().top;
+    let scrollShiftY = 0;
     if (this.lastSectionId !== activeSection.sectionId) {
       this.lastSectionId = activeSection.sectionId;
+      this.prevSectionTop = sectionTop;
       for (const agent of this.agents) agent.lastKeyframeIndex = -1;
+    } else if (this.prevSectionTop !== null) {
+      scrollShiftY = sectionTop - this.prevSectionTop;
+      this.prevSectionTop = sectionTop;
+    } else {
+      this.prevSectionTop = sectionTop;
     }
 
     const now = performance.now();
@@ -254,14 +334,35 @@ export class CursorLayer {
 
       let live: Point;
       let label = '';
+      let action = 'idle';
+      let typingCaret: { x: number; y: number; h: number } | null = null;
+
       if (summon) {
         live = { x: summon.x, y: summon.y };
         label = summon.label;
+        action = 'polish';
       } else if (span) {
-        const from = this.safePoint(this.keyframePoint(activeSection, span.from));
-        const to = this.safePoint(this.keyframePoint(activeSection, span.to));
-        live = this.safePoint(this.pathPoint(from, to, span.t, reduced, i));
+        action = span.from.action;
         label = span.from.label;
+        if (action === 'type') {
+          const typed = this.typingPoint(activeSection.trackEl, span.from, span.t);
+          if (typed) {
+            live = this.safePoint({ x: typed.cursorX, y: typed.cursorY });
+            typingCaret = { x: typed.caretX, y: typed.caretY, h: typed.caretH };
+          } else {
+            const fromPt = this.safePoint(this.keyframePoint(activeSection, span.from));
+            const toPt = this.safePoint(this.keyframePoint(activeSection, span.to));
+            live = this.safePoint(this.flightPoint(fromPt, fromPt, toPt, toPt, span.t, reduced, 'move'));
+          }
+        } else {
+          const prevPt = this.safePoint(this.keyframePoint(activeSection, span.prev));
+          const fromPt = this.safePoint(this.keyframePoint(activeSection, span.from));
+          const toPt = this.safePoint(this.keyframePoint(activeSection, span.to));
+          const nextPt = this.safePoint(this.keyframePoint(activeSection, span.next));
+          live = this.safePoint(
+            this.flightPoint(prevPt, fromPt, toPt, nextPt, span.t, reduced, span.from.action),
+          );
+        }
       } else {
         live = this.dockPoint(i);
       }
@@ -272,6 +373,9 @@ export class CursorLayer {
         agent.y = { value: live.y, velocity: 0 };
         agent.placed = true;
       } else if (dt > 0) {
+        if (!summon && Math.abs(scrollShiftY) > 0.001 && Math.abs(scrollShiftY) < 400) {
+          agent.y = { value: agent.y.value + scrollShiftY, velocity: agent.y.velocity };
+        }
         agent.x = stepSpring(agent.x, live.x, stiffness, damping, dt);
         agent.y = stepSpring(agent.y, live.y, stiffness, damping, dt);
         if (
@@ -284,18 +388,32 @@ export class CursorLayer {
       }
 
       agent.root.classList.add('is-placed');
+      agent.root.dataset.action = action;
       agent.root.style.transform = translate3d(agent.x.value, agent.y.value);
+
+      const lean = reduced ? 0 : clamp(agent.x.velocity * 0.008, -8, 8);
+      agent.arrow.style.transform = `rotate(${lean.toFixed(2)}deg)`;
+
       if (agent.whisper.textContent !== label) agent.whisper.textContent = label;
+
+      if (typingCaret && !reduced) {
+        agent.caret.hidden = false;
+        agent.caret.style.transform = `${translate3d(typingCaret.x, typingCaret.y)} scaleY(${(typingCaret.h / 18).toFixed(3)})`;
+      } else {
+        agent.caret.hidden = true;
+      }
 
       if (span && !summon) {
         const reached = progress + 1e-4 >= span.from.at;
         if (reached && agent.lastKeyframeIndex !== span.index) {
-          this.onEnterKeyframe(agent, span.from, live, reduced || snap);
+          this.onEnterKeyframe(agent, activeSection.trackEl, span.from, live, reduced || snap);
           agent.lastKeyframeIndex = span.index;
         }
         this.placeMarquee(agent, activeSection, span, reached, dt, reduced || snap);
+        this.placeSelection(agent, activeSection, span, reached, reduced || snap);
       } else {
         this.hideMarquee(agent);
+        this.hideSelection(agent);
       }
     }
   }
@@ -348,6 +466,7 @@ export class CursorLayer {
     const root = document.createElement('div');
     root.className = 'agent-cursor';
     root.dataset.agent = profile.id;
+    root.dataset.action = 'idle';
 
     const ripple = document.createElement('span');
     ripple.className = 'cursor-ripple';
@@ -356,22 +475,36 @@ export class CursorLayer {
 
     const face = document.createElement('div');
     face.className = 'cursor-face';
+    const arrow = createPointer();
     const meta = document.createElement('div');
     meta.className = 'cursor-meta';
     const pill = document.createElement('span');
     pill.className = 'cursor-pill';
+    const modeDot = document.createElement('span');
+    modeDot.className = 'cursor-mode-dot';
     const pillLabel = document.createElement('span');
     pillLabel.className = 'cursor-pill-label';
     pillLabel.textContent = profile.name;
-    pill.append(pillLabel);
+    pill.append(modeDot, pillLabel);
     const whisper = document.createElement('span');
     whisper.className = 'cursor-whisper';
     meta.append(pill, whisper);
-    face.append(createPointer(), meta);
+    face.append(arrow, meta);
     root.append(ripple, ring, face);
 
     const dock = this.dockPoint(AGENTS.findIndex((item) => item.id === profile.id));
     root.style.transform = translate3d(dock.x, dock.y);
+
+    const caret = document.createElement('span');
+    caret.className = 'cursor-caret';
+    caret.dataset.agent = profile.id;
+    caret.hidden = true;
+
+    const verifyBadge = document.createElement('span');
+    verifyBadge.className = 'cursor-verify-badge';
+    verifyBadge.dataset.agent = profile.id;
+    verifyBadge.hidden = true;
+    verifyBadge.append(createVerifyCheckSvg());
 
     const marquee = document.createElement('div');
     marquee.className = 'cursor-marquee';
@@ -388,17 +521,36 @@ export class CursorLayer {
     marqueeReadout.className = 'cursor-marquee-readout';
     marquee.append(marqueeFill, ...corners, marqueeReadout);
 
+    const selection = document.createElement('div');
+    selection.className = 'cursor-selection';
+    selection.dataset.agent = profile.id;
+    selection.hidden = true;
+    const selectionFill = document.createElement('div');
+    selectionFill.className = 'cursor-selection-fill';
+    const selectionHandles = ['tl', 'tr', 'bl', 'br'].map((pos) => {
+      const h = document.createElement('span');
+      h.className = `sel-handle sel-${pos}`;
+      return h;
+    });
+    selection.append(selectionFill, ...selectionHandles);
+
     return {
       id: profile.id,
       profile,
       root,
+      arrow,
       whisper,
       ripple,
       ring,
+      caret,
+      verifyBadge,
       marquee,
       marqueeFill,
       marqueeReadout,
       corners,
+      selection,
+      selectionFill,
+      selectionHandles,
       x: { value: dock.x, velocity: 0 },
       y: { value: dock.y, velocity: 0 },
       placed: false,
@@ -410,10 +562,17 @@ export class CursorLayer {
       mqHeight: 0,
       rippleTimer: 0,
       highlightTimer: 0,
+      verifyTimer: 0,
     };
   }
 
-  private onEnterKeyframe(agent: AgentRuntime, frame: CursorKeyframe, point: Point, quiet: boolean): void {
+  private onEnterKeyframe(
+    agent: AgentRuntime,
+    trackEl: HTMLElement,
+    frame: CursorKeyframe,
+    point: Point,
+    quiet: boolean,
+  ): void {
     if (quiet) return;
     if (frame.action === 'click') {
       if (agent.rippleTimer) window.clearTimeout(agent.rippleTimer);
@@ -433,8 +592,56 @@ export class CursorLayer {
           agent.rippleTimer = 0;
         }, 540);
       }
+      if (typeof agent.arrow.animate === 'function') {
+        agent.arrow.animate(
+          [
+            { transform: 'scale(1)' },
+            { transform: 'scale(0.86)', offset: 0.35 },
+            { transform: 'scale(1)' },
+          ],
+          { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+        );
+      }
+    } else if (frame.action === 'verify') {
+      this.flashVerifyBadge(agent, trackEl, frame.targetId);
+    } else if (frame.action === 'polish') {
+      const targetEl = this.resolveBuildElement(trackEl, frame.targetId);
+      if (targetEl && typeof targetEl.animate === 'function') {
+        targetEl.animate(
+          [{ opacity: 0.88 }, { opacity: 1 }],
+          { duration: 320, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+        );
+      }
     }
     if (frame.snapAxis) this.flashHairline(frame.snapAxis, point.x, point.y, agent.id);
+  }
+
+  private flashVerifyBadge(agent: AgentRuntime, trackEl: HTMLElement, targetId: string): void {
+    const targetEl = this.resolveBuildElement(trackEl, targetId);
+    if (!targetEl) return;
+    const rect = targetEl.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return;
+    const bx = clamp(rect.right - 10, 8, Math.max(8, window.innerWidth - 28));
+    const by = clamp(rect.top - 10, 8, Math.max(8, window.innerHeight - 28));
+    agent.verifyBadge.hidden = false;
+    agent.verifyBadge.style.transform = translate3d(bx, by);
+    if (agent.verifyTimer) window.clearTimeout(agent.verifyTimer);
+    if (typeof agent.verifyBadge.animate === 'function') {
+      for (const anim of agent.verifyBadge.getAnimations?.() ?? []) anim.cancel();
+      agent.verifyBadge.animate(
+        [
+          { opacity: 0, transform: `${translate3d(bx, by)} scale(0.9)` },
+          { opacity: 1, transform: `${translate3d(bx, by)} scale(1)`, offset: 0.25 },
+          { opacity: 1, transform: `${translate3d(bx, by)} scale(1)`, offset: 0.72 },
+          { opacity: 0, transform: `${translate3d(bx, by)} scale(0.94)` },
+        ],
+        { duration: 780, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'none' },
+      );
+    }
+    agent.verifyTimer = window.setTimeout(() => {
+      agent.verifyBadge.hidden = true;
+      agent.verifyTimer = 0;
+    }, 800);
   }
 
   private flashHairline(axis: 'x' | 'y' | 'both', x: number, y: number, agentId: AgentId): void {
@@ -494,18 +701,32 @@ export class CursorLayer {
       return;
     }
 
-    if (!agent.mqActive || snapNow || dt <= 0) {
+    const diagonalDrag =
+      !snapNow &&
+      span.from.targetId === targetId &&
+      span.to.targetId === targetId &&
+      span.from.anchor === 'top-left' &&
+      span.to.anchor === 'bottom-right';
+
+    let targetW = rect.width;
+    let targetH = rect.height;
+    if (diagonalDrag) {
+      targetW = clamp(agent.x.value - rect.left, 14, rect.width);
+      targetH = clamp(agent.y.value - rect.top, 14, rect.height);
+    }
+
+    if (!agent.mqActive || snapNow || dt <= 0 || diagonalDrag) {
       agent.mqLeft = rect.left;
       agent.mqTop = rect.top;
-      agent.mqWidth = rect.width;
-      agent.mqHeight = rect.height;
+      agent.mqWidth = targetW;
+      agent.mqHeight = targetH;
       agent.mqActive = true;
     } else {
       const alpha = 1 - Math.exp(-16 * dt);
       agent.mqLeft += (rect.left - agent.mqLeft) * alpha;
       agent.mqTop += (rect.top - agent.mqTop) * alpha;
-      agent.mqWidth += (rect.width - agent.mqWidth) * alpha;
-      agent.mqHeight += (rect.height - agent.mqHeight) * alpha;
+      agent.mqWidth += (targetW - agent.mqWidth) * alpha;
+      agent.mqHeight += (targetH - agent.mqHeight) * alpha;
     }
 
     const left = agent.mqLeft;
@@ -523,14 +744,98 @@ export class CursorLayer {
     br.style.transform = translate3d(left + w - CORNER, top + h - CORNER);
     const label = `${Math.round(w)} × ${Math.round(h)}`;
     if (agent.marqueeReadout.textContent !== label) agent.marqueeReadout.textContent = label;
-    const labelX = clamp(left, 8, Math.max(8, window.innerWidth - 96));
-    const labelY = clamp(top - 22, 8, Math.max(8, window.innerHeight - 24));
+    const labelX = clamp(diagonalDrag ? left + w + 8 : left, 8, Math.max(8, window.innerWidth - 96));
+    const labelY = clamp(diagonalDrag ? top + h - 22 : top - 22, 8, Math.max(8, window.innerHeight - 24));
     agent.marqueeReadout.style.transform = translate3d(labelX, labelY);
   }
 
   private hideMarquee(agent: AgentRuntime): void {
     agent.mqActive = false;
     if (!agent.marquee.hidden) agent.marquee.hidden = true;
+  }
+
+  private placeSelection(
+    agent: AgentRuntime,
+    section: ActiveTrackState['activeSection'],
+    span: FrameSpan,
+    reached: boolean,
+    quiet: boolean,
+  ): void {
+    const action = span.from.action;
+    const activeAction = action === 'type' || action === 'click' || action === 'polish' || action === 'verify';
+    if (quiet || !reached || !activeAction) {
+      this.hideSelection(agent);
+      return;
+    }
+    const el = this.resolveBuildElement(section.trackEl, span.from.targetId);
+    if (!el) {
+      this.hideSelection(agent);
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) {
+      this.hideSelection(agent);
+      return;
+    }
+    const pad = 3;
+    const left = rect.left - pad;
+    const top = rect.top - pad;
+    const w = rect.width + pad * 2;
+    const h = rect.height + pad * 2;
+
+    agent.selection.hidden = false;
+    agent.selection.dataset.agent = agent.id;
+    agent.selectionFill.style.transform = `translate3d(${left.toFixed(2)}px, ${top.toFixed(2)}px, 0) scale(${(w / 100).toFixed(4)}, ${(h / 100).toFixed(4)})`;
+    const half = HANDLE / 2;
+    const [tl, tr, bl, br] = agent.selectionHandles;
+    tl.style.transform = translate3d(left - half, top - half);
+    tr.style.transform = translate3d(left + w - half, top - half);
+    bl.style.transform = translate3d(left - half, top + h - half);
+    br.style.transform = translate3d(left + w - half, top + h - half);
+  }
+
+  private hideSelection(agent: AgentRuntime): void {
+    if (!agent.selection.hidden) agent.selection.hidden = true;
+  }
+
+  private typingPoint(
+    trackEl: HTMLElement,
+    frame: CursorKeyframe,
+    t: number,
+  ): { cursorX: number; cursorY: number; caretX: number; caretY: number; caretH: number } | null {
+    const el = this.resolveBuildElement(trackEl, frame.targetId);
+    if (!el) return null;
+    const elRect = el.getBoundingClientRect();
+    const textNode = findLastTextNode(el);
+    if (textNode && textNode.textContent && typeof document.createRange === 'function') {
+      const len = textNode.textContent.length;
+      if (len > 0) {
+        const range = document.createRange();
+        range.setStart(textNode, len - 1);
+        range.setEnd(textNode, len);
+        const charRect = range.getBoundingClientRect();
+        if (charRect.height > 0) {
+          return {
+            caretX: charRect.right + 1,
+            caretY: charRect.top,
+            caretH: clamp(charRect.height, 14, 42),
+            cursorX: charRect.right + 5,
+            cursorY: charRect.top + charRect.height * 0.55,
+          };
+        }
+      }
+    }
+    if (elRect.width < 1 && elRect.height < 1) return null;
+    const x = lerp(elRect.left + 8, Math.max(elRect.left + 12, elRect.right - 12), clamp(t, 0, 1));
+    const h = clamp(elRect.height * 0.65, 14, 28);
+    const y = elRect.top + (elRect.height - h) * 0.5;
+    return {
+      caretX: x,
+      caretY: y,
+      caretH: h,
+      cursorX: x + 5,
+      cursorY: y + h * 0.55,
+    };
   }
 
   private keyframePoint(section: ActiveTrackState['activeSection'], frame: CursorKeyframe): Point {
@@ -551,26 +856,25 @@ export class CursorLayer {
     return global instanceof HTMLElement ? global : null;
   }
 
-  private pathPoint(from: Point, to: Point, t: number, linear: boolean, agentIndex: number): Point {
+  private flightPoint(
+    prev: Point,
+    from: Point,
+    to: Point,
+    next: Point,
+    t: number,
+    linear: boolean,
+    action: string,
+  ): Point {
     const amount = clamp(t, 0, 1);
     if (from.x === to.x && from.y === to.y) return { x: from.x, y: from.y };
     if (linear) {
       return { x: lerp(from.x, to.x, amount), y: lerp(from.y, to.y, amount) };
     }
-    const blend = lerp(amount, easeInOutCubic(amount), 0.5);
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1e-3) return { x: to.x, y: to.y };
-    const rawW = clamp((dist - 32) / 120, 0, 1);
-    const arcW = rawW * rawW * (3 - 2 * rawW);
-    const dir = agentIndex % 2 === 0 ? 1 : -1;
-    const lift = Math.min(26, dist * 0.09) * arcW * dir;
-    const control = {
-      x: (from.x + to.x) / 2 + (-dy / dist) * lift,
-      y: (from.y + to.y) / 2 + (dx / dist) * lift,
-    };
-    return sampleQuadraticBezier(from, control, to, blend);
+    if (action === 'drag') {
+      const eased = easeInOutCubic(amount);
+      return { x: lerp(from.x, to.x, eased), y: lerp(from.y, to.y, eased) };
+    }
+    return sampleCatmullRom(prev, from, to, next, amount);
   }
 
   private fallbackPoint(trackEl: HTMLElement): Point {

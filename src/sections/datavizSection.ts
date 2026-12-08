@@ -88,9 +88,10 @@ const tracks: readonly AgentTrack[] = [
   {
     agentId: 'lin',
     keyframes: [
-      { at: 0, targetId: 'viz-axes', anchor: 'bottom-left', action: 'drag', label: 'Plot coordinate axes', marqueeTargetId: 'viz-chart', snapAxis: 'both' },
-      { at: 0.42, targetId: 'viz-bars', anchor: 'top-left', action: 'move', label: 'Space sample bars' },
-      { at: 0.84, targetId: 'viz-chart', anchor: 'bottom-right', action: 'idle', label: 'Plot bounds locked' },
+      { at: 0, targetId: 'viz-chart', anchor: 'top-left', action: 'drag', label: 'Drag plot frame', marqueeTargetId: 'viz-chart' },
+      { at: 0.26, targetId: 'viz-chart', anchor: 'bottom-right', action: 'drag', label: 'Lock chart bounds', marqueeTargetId: 'viz-chart', snapAxis: 'both' },
+      { at: 0.28, targetId: 'viz-bars', anchor: 'top-left', action: 'drag', label: 'Drag bar inspector', marqueeTargetId: 'viz-bars' },
+      { at: 0.48, targetId: 'viz-bars', anchor: 'bottom-right', action: 'click', label: 'Space sample bars', snapAxis: 'both' },
       { at: 1, targetId: 'viz-axes', anchor: 'top-left', action: 'idle', label: 'Grid calibrated' },
     ],
   },
@@ -98,17 +99,18 @@ const tracks: readonly AgentTrack[] = [
     agentId: 'maren',
     keyframes: [
       { at: 0, targetId: 'viz-heading', anchor: 'left-mid', action: 'idle', label: 'Prepare chart title' },
-      { at: 0.22, targetId: 'viz-heading', anchor: 'left-mid', action: 'type', label: 'Type chart heading' },
-      { at: 0.5, targetId: 'viz-copy', anchor: 'left-mid', action: 'type', label: 'Label math curves' },
+      { at: 0.18, targetId: 'viz-heading', anchor: 'left-mid', action: 'type', label: 'Type chart heading' },
+      { at: 0.46, targetId: 'viz-copy', anchor: 'left-mid', action: 'type', label: 'Label math curves' },
       { at: 1, targetId: 'viz-readout', anchor: 'left-mid', action: 'idle', label: 'Values annotated' },
     ],
   },
   {
     agentId: 'sora',
     keyframes: [
-      { at: 0, targetId: 'viz-chart', anchor: 'center', action: 'idle', label: 'Ready curve paths' },
-      { at: 0.35, targetId: 'viz-tracer', anchor: 'center', action: 'polish', label: 'Trace easing path' },
-      { at: 0.7, targetId: 'viz-tracer', anchor: 'center', action: 'polish', label: 'Sweep spring settle' },
+      { at: 0, targetId: 'viz-chart', anchor: 'left-mid', action: 'move', label: 'Ready curve paths' },
+      { at: 0.24, targetId: 'viz-tracer', anchor: 'center', action: 'polish', label: 'Plot easing curve' },
+      { at: 0.56, targetId: 'viz-tracer', anchor: 'center', action: 'polish', label: 'Draw spring settle' },
+      { at: 0.86, targetId: 'viz-tracer', anchor: 'center', action: 'polish', label: 'Finish plot trace' },
       { at: 1, targetId: 'viz-bars', anchor: 'center', action: 'polish', label: 'Bars settled' },
     ],
   },
@@ -380,8 +382,8 @@ export const datavizSection: SectionModule = {
       lastReduced = ctx.reducedMotion;
       const p = ctx.reducedMotion ? 1 : clamp(progress, 0, 1);
 
-      const lockChart = easeOutQuint(unit(0, 0.3, p));
-      const lockBars = easeOutQuint(unit(0.14, 0.45, p));
+      const lockChart = easeOutQuint(unit(0, 0.28, p));
+      const lockBars = easeOutQuint(unit(0.24, 0.5, p));
       chartCard.style.setProperty('--lock', lockChart.toFixed(4));
       barsCard.style.setProperty('--lock', lockBars.toFixed(4));
 

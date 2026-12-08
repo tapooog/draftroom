@@ -112,9 +112,10 @@ const tracks: readonly AgentTrack[] = [
   {
     agentId: 'lin',
     keyframes: [
-      { at: 0, targetId: 'telemetry-code', anchor: 'top-left', action: 'move', label: 'Approach the code panel', offsetX: 8, offsetY: 10 },
-      { at: 0.14, targetId: 'telemetry-code', anchor: 'bottom-right', action: 'drag', label: 'Frame the code panel', marqueeTargetId: 'telemetry-code', offsetX: -6, offsetY: -8 },
-      { at: 0.28, targetId: 'telemetry-readout', anchor: 'top-left', action: 'drag', label: 'Frame the telemetry readout', marqueeTargetId: 'telemetry-readout', offsetX: 6, offsetY: 8 },
+      { at: 0, targetId: 'telemetry-code', anchor: 'top-left', action: 'drag', label: 'Drag the code panel', marqueeTargetId: 'telemetry-code' },
+      { at: 0.16, targetId: 'telemetry-code', anchor: 'bottom-right', action: 'click', label: 'Lock code bounds', snapAxis: 'both' },
+      { at: 0.22, targetId: 'telemetry-readout', anchor: 'top-left', action: 'drag', label: 'Drag the telemetry panel', marqueeTargetId: 'telemetry-readout' },
+      { at: 0.38, targetId: 'telemetry-readout', anchor: 'bottom-right', action: 'click', label: 'Lock telemetry bounds', snapAxis: 'both' },
       { at: 0.64, targetId: 'telemetry-pipeline', anchor: 'left-mid', action: 'idle', label: 'Hold the pipeline frame', offsetY: -4 },
       { at: 1, targetId: 'telemetry-code', anchor: 'bottom-left', action: 'verify', label: 'Code panel framed', offsetX: 10, offsetY: -6 },
     ],
@@ -304,7 +305,7 @@ export const telemetrySection: SectionModule = {
     const copyLive = el('span', 'sr-only', { 'aria-live': 'polite' });
     codeBar.append(codeName, copyButton, copyLive);
     const codePre = el('pre', 'telemetry-code-pre');
-    const codeHost = el('code', 'telemetry-code-host');
+    const codeHost = el('code', 'telemetry-code-host', { 'data-typed': '' });
     codePre.appendChild(codeHost);
     const codeSr = el('p', 'sr-only');
     codeSr.textContent = SOURCE;

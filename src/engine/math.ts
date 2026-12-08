@@ -99,6 +99,48 @@ export function sampleQuadraticBezier(
 }
 
 /**
+ * Centripetal Catmull-Rom spline (`alpha = 0.5`) evaluating between `p1` and `p2`.
+ * Passes cleanly through `p1` at `t = 0` and `p2` at `t = 1` with zero loop artifacts.
+ */
+export function sampleCatmullRom(
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  p3: { x: number; y: number },
+  t: number,
+): { x: number; y: number } {
+  const clamped = clamp(t, 0, 1);
+  if (clamped <= 0) return { x: p1.x, y: p1.y };
+  if (clamped >= 1) return { x: p2.x, y: p2.y };
+
+  const knotStep = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.max(1e-4, Math.hypot(b.x - a.x, b.y - a.y) ** 0.5);
+
+  const t0 = 0;
+  const t1 = t0 + knotStep(p0, p1);
+  const t2 = t1 + knotStep(p1, p2);
+  const t3 = t2 + knotStep(p2, p3);
+  const u = lerp(t1, t2, clamped);
+
+  const mix = (
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    ka: number,
+    kb: number,
+  ) => {
+    const s = (u - ka) / (kb - ka);
+    return { x: lerp(a.x, b.x, s), y: lerp(a.y, b.y, s) };
+  };
+
+  const a1 = mix(p0, p1, t0, t1);
+  const a2 = mix(p1, p2, t1, t2);
+  const a3 = mix(p2, p3, t2, t3);
+  const b1 = mix(a1, a2, t0, t2);
+  const b2 = mix(a2, a3, t1, t3);
+  return mix(b1, b2, t1, t2);
+}
+
+/**
  * Reveal a prefix of `text` as `progress` moves from 0 to 1.
  * Uses code points so emoji stay intact. Progress is clamped.
  */

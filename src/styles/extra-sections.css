@@ -51,12 +51,19 @@
 }
 
 html.js-choreography .extra-card {
-  opacity: calc(0.2 + var(--lock, 1) * 0.8);
+  opacity: clamp(0, calc(var(--lock, 1) * 4), 1);
+  clip-path: inset(
+    0%
+    calc((1 - var(--lock, 1)) * 100%)
+    calc((1 - var(--lock, 1)) * 100%)
+    0%
+    round var(--radius-lg)
+  );
   transform: translate3d(
     calc((1 - var(--lock, 1)) * var(--shift-x, 0px)),
     calc((1 - var(--lock, 1)) * var(--shift-y, 8px)),
     0
-  ) scale(calc(0.96 + var(--lock, 1) * 0.04));
+  ) scale(calc(0.97 + var(--lock, 1) * 0.03));
 }
 
 .extra-card-title {
@@ -930,6 +937,12 @@ html.js-choreography .extra-card {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html.js-choreography .extra-card {
+    clip-path: none;
+    opacity: 1;
+    transform: none;
+  }
+
   .comp-toast-item {
     animation: none;
   }

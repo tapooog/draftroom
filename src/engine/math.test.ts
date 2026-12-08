@@ -6,6 +6,7 @@ import {
   inverseLerp,
   lerp,
   remap,
+  sampleCatmullRom,
   sampleQuadraticBezier,
   sliceTextByProgress,
   stepSpring,
@@ -154,6 +155,28 @@ describe('sampleQuadraticBezier', () => {
     const mid = sampleQuadraticBezier(p0, control, p2, 0.5);
     expect(mid.x).toBeCloseTo(2.5, 8);
     expect(mid.y).toBeCloseTo(5, 8);
+  });
+});
+
+describe('sampleCatmullRom', () => {
+  it('passes through p1 and p2 at t=0 and t=1 and produces a smooth curve', () => {
+    const p0 = { x: 0, y: 0 };
+    const p1 = { x: 100, y: 40 };
+    const p2 = { x: 220, y: 120 };
+    const p3 = { x: 340, y: 40 };
+    expect(sampleCatmullRom(p0, p1, p2, p3, 0)).toEqual(p1);
+    expect(sampleCatmullRom(p0, p1, p2, p3, 1)).toEqual(p2);
+    const mid = sampleCatmullRom(p0, p1, p2, p3, 0.5);
+    expect(mid.x).toBeGreaterThan(100);
+    expect(mid.x).toBeLessThan(220);
+    expect(mid.y).toBeGreaterThan(40);
+  });
+
+  it('handles coincident control points without NaN', () => {
+    const p = { x: 50, y: 50 };
+    const pt = sampleCatmullRom(p, p, { x: 150, y: 90 }, { x: 150, y: 90 }, 0.5);
+    expect(Number.isFinite(pt.x)).toBe(true);
+    expect(Number.isFinite(pt.y)).toBe(true);
   });
 });
 

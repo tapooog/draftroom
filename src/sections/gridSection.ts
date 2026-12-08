@@ -22,25 +22,24 @@ const tracks: readonly AgentTrack[] = [
   {
     agentId: 'lin',
     keyframes: [
-      { at: 0, targetId: 'grid-columns', anchor: 'top-left', action: 'move', label: 'Read the module' },
       {
-        at: 0.14,
-        targetId: 'grid-columns',
-        anchor: 'top-mid',
+        at: 0,
+        targetId: 'grid-primary',
+        anchor: 'top-left',
         action: 'drag',
-        label: 'Lock the columns',
+        label: 'Drag canvas frame',
         marqueeTargetId: 'grid-primary',
-        snapAxis: 'both',
       },
       {
         at: 0.28,
         targetId: 'grid-primary',
         anchor: 'bottom-right',
         action: 'drag',
-        label: 'Marquee the canvas',
+        label: 'Lock 12-col module',
         marqueeTargetId: 'grid-primary',
-        snapAxis: 'x',
+        snapAxis: 'both',
       },
+      { at: 0.55, targetId: 'grid-columns', anchor: 'top-mid', action: 'move', label: 'Hold the grid' },
       { at: 1, targetId: 'grid-columns', anchor: 'center', action: 'idle', label: 'Frame held' },
     ],
   },
@@ -172,7 +171,20 @@ export const gridSection: SectionModule = {
         const sweep = easeInOutCubic(unit(0.55 + index * 0.06, 0.7 + index * 0.04, p));
         const fill = zone.querySelector<HTMLElement>('[data-zone-fill]');
         const body = zone.querySelector<HTMLElement>('[data-zone-body]');
-        zone.style.transform = `translate3d(${lerp(14, 0, sweep)}px, 0, 0)`;
+        if (index === 0) {
+          const reveal = ctx.reducedMotion ? 1 : Math.max(lin, sweep);
+          zone.style.clipPath =
+            reveal >= 0.995
+              ? 'none'
+              : `inset(0% ${((1 - reveal) * 100).toFixed(2)}% ${((1 - reveal) * 100).toFixed(2)}% 0%)`;
+          zone.style.transform = `translate3d(${lerp(8, 0, reveal)}px, 0, 0)`;
+        } else {
+          zone.style.clipPath =
+            sweep >= 0.995
+              ? 'none'
+              : `inset(0% ${((1 - sweep) * 100).toFixed(2)}% ${((1 - sweep) * 100).toFixed(2)}% 0%)`;
+          zone.style.transform = `translate3d(${lerp(14, 0, sweep)}px, 0, 0)`;
+        }
         if (fill) fill.style.clipPath = sweep >= 1 ? 'none' : `inset(0% ${(1 - sweep) * 100}% 0% 0%)`;
         if (body) body.style.opacity = String(sweep);
         zone.classList.toggle('is-wireframe', ctx.blueprintMode || sweep < 0.98);
@@ -299,6 +311,7 @@ function buildFrame(): GridFrame {
   heading.dataset.buildId = 'grid-heading';
   heading.setAttribute('aria-label', HEADING);
   const headingTyped = document.createElement('span');
+  headingTyped.dataset.typed = '';
   headingTyped.setAttribute('aria-hidden', 'true');
   const headingCaret = document.createElement('span');
   headingCaret.className = 'typed-caret';
@@ -310,6 +323,7 @@ function buildFrame(): GridFrame {
   copy.dataset.buildId = 'grid-copy';
   copy.setAttribute('aria-label', COPY);
   const copyTyped = document.createElement('span');
+  copyTyped.dataset.typed = '';
   copyTyped.setAttribute('aria-hidden', 'true');
   const copyCaret = document.createElement('span');
   copyCaret.className = 'typed-caret';

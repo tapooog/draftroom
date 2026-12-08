@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ChapterRail } from './components/ChapterRail';
 import { TopBar } from './components/TopBar';
 import { CursorLayer } from './engine/cursorLayer';
+import { ScrollTimeline } from './engine/scrollTimeline';
 import { bootstrapApp } from './main';
 import { componentsSection } from './sections/componentsSection';
 import { datavizSection } from './sections/datavizSection';
@@ -347,6 +348,124 @@ describe('Draftroom sections and integration', () => {
 
     layer.destroy();
     section.destroy?.();
+  });
+
+  it('activates growing drag marquee, selection frame, and live typing caret during builds', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const section = heroSection.mount(container, createMockHooks().hooks);
+
+    const stageEl = section.trackEl.querySelector<HTMLElement>('[data-build-id="hero-stage"]')!;
+    const headEl = section.trackEl.querySelector<HTMLElement>('[data-build-id="hero-headline"]')!;
+    stageEl.getBoundingClientRect = () => new DOMRect(640, 140, 480, 320);
+    headEl.getBoundingClientRect = () => new DOMRect(80, 180, 420, 64);
+
+    const layer = new CursorLayer(document.body, {
+      getCursorSpeed: () => 1,
+      getReducedMotion: () => false,
+    });
+    layer.mount();
+
+    // At p=0.14, Lin is dragging hero-stage diagonally (snap first to place, then progress to p=0.14)
+    layer.update(
+      { activeSection: section, sectionProgress: 0.02, tracks: section.tracks, snap: true },
+      0,
+    );
+    for (let i = 0; i < 12; i += 1) {
+      layer.update(
+        { activeSection: section, sectionProgress: 0.14, tracks: section.tracks, snap: false },
+        1 / 60,
+      );
+    }
+
+    const linMarquee = document.body.querySelector<HTMLElement>('.cursor-marquee[data-agent="lin"]')!;
+    expect(linMarquee.hidden).toBe(false);
+    expect(linMarquee.querySelector('.cursor-marquee-readout')?.textContent).toMatch(/^\d+ × \d+$/);
+
+    // At p=0.2, Maren is typing hero-headline -> caret & selection activate
+    layer.update(
+      { activeSection: section, sectionProgress: 0.2, tracks: section.tracks, snap: false },
+      1 / 60,
+    );
+    const marenCaret = document.body.querySelector<HTMLElement>('.cursor-caret[data-agent="maren"]')!;
+    const marenSel = document.body.querySelector<HTMLElement>('.cursor-selection[data-agent="maren"]')!;
+    expect(marenCaret.hidden).toBe(false);
+    expect(marenSel.hidden).toBe(false);
+
+    layer.destroy();
+    section.destroy?.();
+  });
+
+  it('smoothly scrubs section progress and advances auto-scroll with sub-pixel accumulator', () => {
+    vi.useFakeTimers();
+    const scrollToSpy = vi.fn();
+    window.scrollTo = scrollToSpy as unknown as typeof window.scrollTo;
+
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true });
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: 4000, configurable: true });
+
+    const heroTrack = document.createElement('section');
+    const gridTrack = document.createElement('section');
+    heroTrack.getBoundingClientRect = () => new DOMRect(0, 0, 1280, 800);
+    let gridTop = 760;
+    gridTrack.getBoundingClientRect = () => new DOMRect(0, gridTop, 1280, 1600);
+    document.body.append(heroTrack, gridTrack);
+
+    const gridProgresses: number[] = [];
+    const onFrame = vi.fn();
+    const timeline = new ScrollTimeline(
+      [
+        {
+          sectionId: 'hero',
+          title: 'Blank canvas',
+          index: 0,
+          trackEl: heroTrack,
+          tracks: [],
+          onProgress: () => undefined,
+        },
+        {
+          sectionId: 'grid',
+          title: 'Grid & layout',
+          index: 1,
+          trackEl: gridTrack,
+          tracks: [],
+          onProgress: (p) => {
+            gridProgresses.push(p);
+          },
+        },
+      ],
+      {
+        getCursorSpeed: () => 1,
+        onFrame,
+        reducedMotion: false,
+      },
+    );
+
+    timeline.start();
+    timeline.forceUpdate(true);
+    timeline.setAutoScroll(true);
+
+    // Jump gridTop upward (simulating scroll) and advance past snap window
+    gridTop = 200;
+    vi.advanceTimersByTime(64);
+    vi.advanceTimersByTime(16);
+
+    expect(onFrame).toHaveBeenCalled();
+    expect(scrollToSpy).toHaveBeenCalled();
+    const lastScrollCall = scrollToSpy.mock.calls[scrollToSpy.mock.calls.length - 1]?.[0];
+    expect(typeof lastScrollCall?.top).toBe('number');
+    expect(lastScrollCall.top).toBeGreaterThan(0);
+
+    // Smooth scrubbing should approach target gradually instead of teleporting in one step
+    const lastGridP = gridProgresses[gridProgresses.length - 1];
+    expect(lastGridP).toBeGreaterThan(0);
+    expect(lastGridP).toBeLessThan(0.12);
+
+    timeline.destroy();
   });
 
   it('bootstraps the full 9-section app in #app, handles keyboard shortcuts, and tears down cleanly', () => {

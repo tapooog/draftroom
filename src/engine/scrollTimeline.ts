@@ -69,6 +69,7 @@ export class ScrollTimeline {
   private snapUntil = 0;
 
   private autoScroll = false;
+  private autoScrollY = 0;
   private glanceUntil = 0;
   private lastAutoSection = -1;
 
@@ -154,6 +155,7 @@ export class ScrollTimeline {
     if (this.autoScroll === enabled) return;
     this.autoScroll = enabled;
     if (enabled) {
+      this.autoScrollY = window.scrollY;
       this.glanceUntil = 0;
       this.lastAutoSection = -1;
       document.documentElement.style.scrollBehavior = 'auto';
@@ -292,10 +294,10 @@ export class ScrollTimeline {
             this.displayed[i] = target;
           } else {
             const diff = target - this.displayed[i];
-            if (Math.abs(diff) < 0.0002) {
+            if (Math.abs(diff) < 0.00015) {
               this.displayed[i] = target;
             } else {
-              const alpha = 1 - Math.exp(-14 * dt);
+              const alpha = 1 - Math.exp(-10.5 * dt);
               this.displayed[i] = clamp(this.displayed[i] + diff * alpha, 0, 1);
             }
           }
@@ -418,7 +420,7 @@ export class ScrollTimeline {
     if (dt <= 0) return;
     const scrolling = document.scrollingElement ?? document.documentElement;
     const max = Math.max(0, scrolling.scrollHeight - window.innerHeight);
-    if (window.scrollY >= max - 0.5) {
+    if (this.autoScrollY >= max - 0.5 || window.scrollY >= max - 0.5) {
       this.setAutoScroll(false);
       return;
     }
@@ -426,7 +428,8 @@ export class ScrollTimeline {
     if (speed <= 0) return;
     const glanceScale = now < this.glanceUntil ? 0.42 : 1;
     const distance = 140 * speed * glanceScale * dt;
-    window.scrollBy({ top: distance, left: 0, behavior: 'instant' });
+    this.autoScrollY = Math.min(max, this.autoScrollY + distance);
+    window.scrollTo({ top: this.autoScrollY, left: 0, behavior: 'instant' });
   }
 
   private noteCheckpoints(now: number): void {
@@ -505,9 +508,9 @@ function shortProgress(rect: DOMRect, viewH: number): number {
 }
 
 /**
- * 0–0.15 while the section top approaches the header,
- * 0.15–0.95 across most of the pinned travel (track height − viewport),
- * then a short settle to 1 that locks after unpin.
+ * 0–0.12 while the section top approaches the header,
+ * 0.12–0.94 across the pinned travel (track height − viewport),
+ * then 0.94–1 settle before unpinning.
  */
 function stickyProgress(rect: DOMRect, viewH: number, header: number): number {
   const top = rect.top;
@@ -516,11 +519,11 @@ function stickyProgress(rect: DOMRect, viewH: number, header: number): number {
   if (top >= viewH) return 0;
   if (!(header < viewH - 1)) return shortProgress(rect, viewH);
   if (top >= header) {
-    return lerp(0, 0.15, clamp(inverseLerp(viewH, header, top), 0, 1));
+    return lerp(0, 0.12, clamp(inverseLerp(viewH, header, top), 0, 1));
   }
   const pinEnd = header - travel;
   if (top <= pinEnd) return 1;
   const u = clamp(inverseLerp(header, pinEnd, top), 0, 1);
-  if (u < 0.92) return lerp(0.15, 0.95, u / 0.92);
-  return lerp(0.95, 1, (u - 0.92) / 0.08);
+  if (u < 0.92) return lerp(0.12, 0.94, u / 0.92);
+  return lerp(0.94, 1, (u - 0.92) / 0.08);
 }

@@ -88,10 +88,13 @@ const tracks: readonly AgentTrack[] = [
   {
     agentId: 'lin',
     keyframes: [
-      { at: 0, targetId: 'comp-command', anchor: 'top-left', action: 'drag', label: 'Frame command deck', marqueeTargetId: 'comp-command', snapAxis: 'both' },
-      { at: 0.34, targetId: 'comp-switches', anchor: 'top-mid', action: 'drag', label: 'Align switch column', marqueeTargetId: 'comp-switches', snapAxis: 'x' },
-      { at: 0.68, targetId: 'comp-tabs', anchor: 'top-right', action: 'move', label: 'Lock tab geometry' },
-      { at: 1, targetId: 'comp-command', anchor: 'bottom-left', action: 'idle', label: 'Primitives framed' },
+      { at: 0, targetId: 'comp-command', anchor: 'top-left', action: 'drag', label: 'Drag command frame', marqueeTargetId: 'comp-command' },
+      { at: 0.26, targetId: 'comp-command', anchor: 'bottom-right', action: 'drag', label: 'Frame switch deck', marqueeTargetId: 'comp-switches', snapAxis: 'both' },
+      { at: 0.28, targetId: 'comp-switches', anchor: 'top-left', action: 'drag', label: 'Drag switch deck', marqueeTargetId: 'comp-switches' },
+      { at: 0.52, targetId: 'comp-switches', anchor: 'bottom-right', action: 'drag', label: 'Frame tab inspector', marqueeTargetId: 'comp-tabs', snapAxis: 'both' },
+      { at: 0.54, targetId: 'comp-tabs', anchor: 'top-left', action: 'drag', label: 'Drag tab inspector', marqueeTargetId: 'comp-tabs' },
+      { at: 0.74, targetId: 'comp-tabs', anchor: 'bottom-right', action: 'click', label: 'Primitives framed', snapAxis: 'both' },
+      { at: 1, targetId: 'comp-command', anchor: 'bottom-left', action: 'idle', label: 'Frames locked' },
     ],
   },
   {
@@ -478,9 +481,9 @@ export const componentsSection: SectionModule = {
 
     const apply = (progress: number, ctx: Pick<SectionUpdateContext, 'reducedMotion' | 'blueprintMode'>) => {
       const p = ctx.reducedMotion ? 1 : clamp(progress, 0, 1);
-      const lockCmd = easeOutQuint(unit(0, 0.34, p));
-      const lockDeck = easeOutQuint(unit(0.18, 0.56, p));
-      const lockTabs = easeOutQuint(unit(0.36, 0.78, p));
+      const lockCmd = easeOutQuint(unit(0, 0.26, p));
+      const lockDeck = easeOutQuint(unit(0.26, 0.52, p));
+      const lockTabs = easeOutQuint(unit(0.52, 0.74, p));
 
       cmdCard.style.setProperty('--lock', lockCmd.toFixed(4));
       deckCard.style.setProperty('--lock', lockDeck.toFixed(4));
